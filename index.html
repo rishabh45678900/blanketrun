@@ -1,0 +1,205 @@
+&lt;script&gt;
+(function () {
+'use strict';
+
+var STORAGE_KEY = 'blanketrun.listings.v1';
+
+var seedListings = [
+{ id: 'seed-1', item: 'Wool blankets', area: 'Thane West', quantity: '25 blankets', condition: 'Good', note: 'Clean, folded blankets ready for pickup this evening.', status: 'available' },
+{ id: 'seed-2', item: 'Sweaters', area: 'Mulund', quantity: '40 sweaters', condition: 'Gently used', note: 'Sorted by size: kids, adults and seniors.', status: 'available' },
+{ id: 'seed-3', item: 'Winter kits', area: 'Navi Mumbai', quantity: '18 kits', condition: 'New', note: 'Each kit holds a shawl, socks, gloves and a hot water bag.', status: 'available' }
+];
+
+var listings = [];
+
+function readStored() {
+try {
+var raw = window.localStorage.getItem(STORAGE_KEY);
+if (!raw) {
+return null;
+}
+var parsed = JSON.parse(raw);
+if (Object.prototype.toString.call(parsed) === '[object Array]') {
+return parsed;
+}
+return null;
+} catch (error) {
+return null;
+}
+}
+
+function writeStored() {
+try {
+window.localStorage.setItem(STORAGE_KEY, JSON.stringify(listings));
+} catch (error) {
+return false;
+}
+return true;
+}
+
+function makeElement(tag, className, text) {
+var node = document.createElement(tag);
+if (className) {
+node.className = className;
+}
+if (text !== undefined) {
+node.textContent = text;
+}
+return node;
+}
+
+function collectAreas() {
+var areas = [];
+listings.forEach(function (listing) {
+if (areas.indexOf(listing.area) === -1) {
+areas.push(listing.area);
+}
+});
+areas.sort();
+return areas;
+}
+
+function updateStats() {
+var box = document.getElementById('stats');
+box.textContent = '';
+var available = 0;
+listings.forEach(function (listing) {
+if (listing.status === 'available') {
+available += 1;
+}
+});
+var summary = [listings.length + ' listings on the board', available + ' available for pickup', collectAreas().length + ' areas covered'];
+summary.forEach(function (text) {
+box.appendChild(makeElement('span', 'stat', text));
+});
+}
+
+function refreshAreaOptions() {
+var select = document.getElementById('areaFilter');
+var current = select.value;
+select.textContent = '';
+var allOption = document.createElement('option');
+allOption.value = 'all';
+allOption.textContent = 'All areas';
+select.appendChild(allOption);
+collectAreas().forEach(function (area) {
+var option = document.createElement('option');
+option.value = area;
+option.textContent = area;
+select.appendChild(option);
+});
+var kept = false;
+for (var i = 0; i !== select.options.length; i += 1) {
+if (select.options[i].value === current) {
+kept = true;
+}
+}
+select.value = kept ? current : 'all';
+}
+
+function renderListings() {
+var wrap = document.getElementById('listingList');
+var count = document.getElementById('resultCount');
+var term = document.getElementById('searchInput').value.trim().toLowerCase();
+var status = document.getElementById('statusFilter').value;
+var area = document.getElementById('areaFilter').value;
+wrap.textContent = '';
+var shown = 0;
+listings.forEach(function (listing) {
+var haystack = (listing.item + ' ' + listing.area + ' ' + listing.quantity + ' ' + listing.condition + ' ' + listing.note).toLowerCase();
+var matchesTerm = term === '' || haystack.indexOf(term) !== -1;
+var matchesStatus = status === 'all' || listing.status === status;
+var matchesArea = area === 'all' || listing.area === area;
+if (matchesTerm === false || matchesStatus === false || matchesArea === false) {
+return;
+}
+shown += 1;
+var card = makeElement('article', 'card');
+var top = makeElement('div', 'card-top');
+top.appendChild(makeElement('h3', '', listing.item));
+top.appendChild(makeElement('span', 'badge ' + (listing.status === 'available' ? 'badge-open' : 'badge-claimed'), listing.status === 'available' ? 'Available' : 'Claimed'));
+card.appendChild(top);
+card.appendChild(makeElement('p', 'card-meta', 'Area: ' + listing.area + ' | ' + listing.quantity + ' | ' + listing.condition));
+card.appendChild(makeElement('p', 'card-note', listing.note));
+var actions = makeElement('div', 'card-actions');
+var button = makeElement('button', 'btn btn-claim', listing.status === 'available' ? 'Claim pickup' : 'Pickup claimed');
+button.type = 'button';
+button.disabled = listing.status !== 'available';
+button.addEventListener('click', function () {
+claimListing(listing.id);
+});
+actions.appendChild(button);
+card.appendChild(actions);
+wrap.appendChild(card);
+});
+count.textContent = shown + ' of ' + listings.length + ' listings shown';
+if (shown === 0) {
+wrap.appendChild(makeElement('p', 'empty', 'No listings match these filters yet. Try another search term or add a donation below.'));
+}
+}
+
+function setStatus(message) {
+document.getElementById('statusLine').textContent = message;
+}
+
+function claimListing(id) {
+listings = listings.map(function (listing) {
+if (listing.id === id) {
+return { id: listing.id, item: listing.item, area: listing.area, quantity: listing.quantity, condition: listing.condition, note: listing.note, status: 'claimed' };
+}
+return listing;
+});
+writeStored();
+renderListings();
+updateStats();
+setStatus('Pickup claimed in this prototype. Nothing has been booked and no real pickup is arranged.');
+}
+
+function handleSubmit(event) {
+event.preventDefault();
+var item = document.getElementById('donorItem').value.trim();
+var area = document.getElementById('donorArea').value.trim();
+var quantity = document.getElementById('donorQuantity').value.trim();
+var condition = document.getElementById('donorCondition').value;
+var note = document.getElementById('donorNote').value.trim();
+var formStatus = document.getElementById('formStatus');
+if (item === '' || area === '' || quantity === '') {
+formStatus.textContent = 'Please add an item, an area and a quantity.';
+return;
+}
+listings.unshift({ id: 'listing-' + Date.now(), item: item, area: area, quantity: quantity, condition: condition, note: note === '' ? 'No extra notes added.' : note, status: 'available' });
+writeStored();
+refreshAreaOptions();
+renderListings();
+updateStats();
+document.getElementById('donationForm').reset();
+formStatus.textContent = 'Thank you! ' + item + ' for ' + area + ' is now on the board in this browser.';
+}
+
+function handleReset() {
+listings = JSON.parse(JSON.stringify(seedListings));
+writeStored();
+refreshAreaOptions();
+renderListings();
+updateStats();
+setStatus('Sample listings restored for this browser. No real pickup is arranged.');
+}
+
+function init() {
+var stored = readStored();
+listings = stored ? stored : JSON.parse(JSON.stringify(seedListings));
+document.getElementById('searchInput').addEventListener('input', renderListings);
+document.getElementById('areaFilter').addEventListener('change', renderListings);
+document.getElementById('statusFilter').addEventListener('change', renderListings);
+document.getElementById('resetButton').addEventListener('click', handleReset);
+document.getElementById('donationForm').addEventListener('submit', handleSubmit);
+refreshAreaOptions();
+renderListings();
+updateStats();
+}
+
+init();
+})();
+&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
